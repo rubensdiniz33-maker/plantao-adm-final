@@ -244,45 +244,8 @@ const credit = () => h('p', { class: 'credit', id: 'credit' }, 'por ENF Rubens D
 
 // ---------- Backup (exportar / importar) ----------
 function cloudBox() {
-  const box = h('div', { class: 'stack', id: 'cloud-box', style: 'gap:8px' });
-  const draw = () => {
-    box.replaceChildren();
-    if (!cloud.available()) return;
-    if (cloud.enabled()) {
-      box.append(
-        h('div', { class: 'banner ok', id: 'cloud-status' }, icon('check'), h('div', null, h('b', null, 'Sincronização ligada. '), 'Os plantões são enviados sozinhos e o "último plantão" vale para todos os aparelhos com o mesmo código.')),
-        h('button', { class: 'btn secondary', type: 'button', id: 'btn-cloud-off', onclick: async () => {
-          const ok = await confirmDialog({ title: 'Desligar sincronização?', message: 'Este aparelho deixa de enviar e buscar plantões. Os dados já salvos aqui e na nuvem continuam.', confirmText: 'Desligar' });
-          if (ok) { cloud.clearCode(); draw(); }
-        } }, 'Desligar sincronização'));
-      return;
-    }
-    const msg = h('div', { class: 'error', id: 'cloud-msg', hidden: true });
-    const input = h('input', { type: 'text', id: 'cloud-code', placeholder: 'Código do hospital (ex.: HC-XXXXXXXX)', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', maxlength: '24' });
-    const btn = h('button', { class: 'btn primary', type: 'button', id: 'btn-cloud-on', onclick: async () => {
-      const code = input.value.trim().toUpperCase();
-      msg.hidden = true;
-      if (code.length < 6) { msg.textContent = 'Digite o código completo.'; msg.hidden = false; return; }
-      btn.disabled = true;
-      try {
-        await cloud.check(code);
-        cloud.setCode(code);
-        toast('Sincronização ligada', 'ok');
-        draw();
-        const all = await storage.listShifts();
-        for (const s of all.slice(0, 30)) cloud.push(s);
-      } catch (e) {
-        msg.textContent = e.code === 'bad_code' ? 'Código não reconhecido. Confira com a coordenação.' : 'Sem conexão com a internet. Tente de novo.';
-        msg.hidden = false;
-        btn.disabled = false;
-      }
-    } }, 'Ligar sincronização');
-    box.append(
-      h('div', { class: 'meta' }, h('b', null, 'Sincronizar entre aparelhos'), ' — digite o código do hospital uma vez neste aparelho.'),
-      input, msg, btn);
-  };
-  draw();
-  return box;
+  if (!cloud.enabled()) return null;
+  return h('div', { class: 'banner ok', id: 'cloud-status' }, icon('check'), h('div', null, h('b', null, 'Sincronização ligada. '), 'Os plantões são enviados sozinhos e o "último plantão" vale para todos os aparelhos liberados.'));
 }
 
 function openBackupSheet() {
@@ -1151,22 +1114,27 @@ const sectorEdits = (cfg, id) => {
   return c ? c.removed.length + Object.keys(c.labels).length + c.added.length : 0;
 };
 
+// Barra fixa "Salvar alterações" (publica para todos os aparelhos)
+function adminSaveBar() {
+  const btn = h('button', { class: 'btn primary lg block', type: 'button', id: 'admin-save', onclick: async () => {
+    btn.disabled = true;
+    const ok = await formcfg.publish();
+    btn.disabled = false;
+    toast(ok ? 'Alterações salvas para todos os aparelhos' : 'Não foi possível salvar. Verifique a internet e toque de novo.', ok ? 'ok' : 'error');
+  } }, icon('check'), 'Salvar alterações');
+  return h('div', { class: 'actionbar' }, btn);
+}
+
 function screenAdmin() {
   const cfg = formcfg.getConfig();
-  const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, id: 'cfg-file', onchange: async (e) => {
-    const f = e.target.files?.[0]; e.target.value = '';
-    if (!f) return;
-    try {
-      const c = formcfg.parseConfigText(await f.text());
-      if (!(await confirmDialog({ title: 'Importar configuração?', message: 'A configuração atual do formulário será substituída pela do arquivo (somente neste aparelho).', confirmText: 'Importar' }))) return;
-      formcfg.setConfig(c); toast('Configuração importada', 'ok'); screenAdmin();
-    } catch (err) { toast(err.message || 'Não foi possível importar.', 'error'); }
-  } });
   mount(h('main', { class: 'screen' },
-    topbar({ title: 'Editar formulário', sub: `Em uso: ${formcfg.configSource()}`, back: '#/',
-      right: h('button', { class: 'linkbtn', type: 'button', id: 'admin-exit', onclick: () => { adminOk = false; formcfg.setAdminKey(''); go('#/'); } }, 'Sair') }),
+    topbar({ title: 'Editar formulário', back: '#/',
+      right: h('button', { class: 'linkbtn', type: 'button', id: 'admin-exit', onclick: async () => {
+        if (formcfg.hasUnsaved() && !(await confirmDialog({ title: 'Sair sem salvar?', message: 'Há alterações que ainda não foram salvas para todos os aparelhos.', confirmText: 'Sair mesmo assim' }))) return;
+        adminOk = false; formcfg.setAdminKey(''); go('#/');
+      } }, 'Sair') }),
     h('div', { class: 'content' },
-      h('p', { class: 'note' }, 'Escolha um setor para renomear, remover ou adicionar perguntas. As alterações valem neste aparelho assim que você as faz.'),
+      h('p', { class: 'note' }, 'Escolha um setor para renomear, remover ou adicionar perguntas. Ao terminar, toque em Salvar alterações: elas chegam a todos os celulares.'),
       h('div', { class: 'sectors' }, SECTORS.map((sec, i) => {
         const n = sectorEdits(cfg, sec.id);
         return h('a', { class: 'sec done', href: `#/admin/${sec.id}`, id: `adm-${sec.id}` },
@@ -1174,20 +1142,8 @@ function screenAdmin() {
           h('span', { class: 'txt' }, h('span', { class: 'name' }, `${i + 1}. ${sec.title}`), h('span', { class: 'st' }, `${sec.fields.length} pergunta(s)${n ? ` · ${n} alteração(ões)` : ''}`)),
           icon('chevron', 'chev'));
       })),
-      h('div', { class: 'card stack' },
-        h('b', null, 'Valer para todos os aparelhos'),
-        h('p', { class: 'note' }, 'Cada aparelho guarda a sua própria versão. Para que todos os enfermeiros recebam as mudanças: exporte o arquivo, substitua o `form-config.json` do projeto e publique de novo na Vercel.'),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn secondary', type: 'button', id: 'cfg-export', onclick: () => {
-            downloadBlob(new Blob([formcfg.exportConfigText()], { type: 'application/json' }), 'form-config.json');
-            toast('Arquivo form-config.json exportado', 'ok');
-          } }, icon('download'), 'Exportar'),
-          h('button', { class: 'btn secondary', type: 'button', id: 'cfg-import', onclick: () => fileIn.click() }, icon('upload'), 'Importar'), fileIn),
-        h('button', { class: 'btn ghost', type: 'button', id: 'cfg-reset', onclick: async () => {
-          if (!(await confirmDialog({ title: 'Restaurar formulário padrão?', message: 'Todas as perguntas adicionadas, removidas ou renomeadas voltam ao modelo original (neste aparelho). Respostas já registradas não são apagadas.', confirmText: 'Restaurar', danger: true }))) return;
-          formcfg.setConfig(null); toast('Formulário padrão restaurado', 'ok'); screenAdmin();
-        } }, icon('refresh'), 'Restaurar formulário padrão')),
-      credit())));
+      credit()),
+    adminSaveBar()));
 }
 
 function screenAdminSector(sector) {
@@ -1251,7 +1207,41 @@ function screenAdminSector(sector) {
         h('b', null, 'Adicionar pergunta'), nl, nt,
         h('label', { class: 'checkrow' }, no, ' Opcional (não impede o setor de ficar preenchido)'),
         h('button', { class: 'btn primary block', type: 'button', id: 'btn-add-q', onclick: add }, icon('plus'), 'Adicionar pergunta')),
+      credit()),
+    adminSaveBar()));
+}
+
+// Primeiro acesso: o código do hospital libera o uso do aparelho (depois não pede mais).
+function screenGate() {
+  const msg = h('p', { class: 'err-inline', id: 'gate-error', role: 'alert', hidden: true });
+  const input = h('input', { class: 'input', type: 'text', id: 'gate-code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '24', placeholder: 'Código do hospital (ex.: HC-XXXXXXXX)', enterkeyhint: 'go', 'aria-label': 'Código do hospital' });
+  const btn = h('button', { class: 'btn primary lg block', type: 'button', id: 'gate-enter', onclick: async () => {
+    const code = input.value.trim().toUpperCase();
+    msg.hidden = true;
+    if (code.length < 6) { msg.textContent = 'Digite o código completo.'; msg.hidden = false; input.focus(); return; }
+    btn.disabled = true;
+    try {
+      await cloud.check(code);
+      cloud.setCode(code);
+      await formcfg.loadFormConfig();
+      storage.listShifts().then((all) => all.slice(0, 30).forEach((s) => cloud.push(s))).catch(() => {});
+      toast('Aparelho liberado', 'ok');
+      go('#/'); route();
+    } catch (e) {
+      btn.disabled = false;
+      msg.textContent = e.code === 'bad_code' ? 'Código não reconhecido. Confira com a coordenação.' : 'Sem conexão com a internet. Conecte-se para liberar este aparelho.';
+      msg.hidden = false; input.select();
+    }
+  } }, icon('check'), 'Liberar este aparelho');
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); });
+  mount(h('main', { class: 'screen home' },
+    h('div', { class: 'content' },
+      h('div', { class: 'card stack' },
+        h('h2', null, 'Acesso dos enfermeiros'),
+        h('p', { class: 'note' }, 'Digite o código do hospital para liberar este aparelho. Isso só é pedido no primeiro acesso.'),
+        input, msg, btn),
       credit())));
+  input.focus();
 }
 
 // =====================================================================
@@ -1262,6 +1252,7 @@ async function route() {
   commitSector(true);
   await flush();
   const parts = (location.hash.replace(/^#/, '') || '/').split('/').filter(Boolean);
+  if (cloud.available() && !cloud.enabled() && parts[0] !== 'admin') return screenGate(); // 1º acesso: pede o código do hospital
   try {
     if (!parts.length) return screenHome(await storage.listShifts());
     if (parts[0] === 'admin') return screenAdminRoute(parts[1]);
@@ -1313,7 +1304,6 @@ async function migrateSavedPreviews() {
   const st = await storage.init();
   if (!st.persistent) setSave('volatile');
   else await recoverJournal();
-  window.addEventListener('formcfg-sync', (e) => toast(e.detail.ok ? 'Formulário publicado para todos os aparelhos' : 'Salvo só neste aparelho (sem conexão ou chave inválida)', e.detail.ok ? 'ok' : 'error'));
   await migrateSavedPreviews();
   const retry = () => cloud.flushPending((id) => storage.getShift(id));
   retry(); window.addEventListener('online', retry);

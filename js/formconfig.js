@@ -25,7 +25,7 @@ export function hashPassword(pw) {
 export const checkPassword = (pw) => hashPassword(pw) === ADMIN_HASH;
 
 let adminKey = '';
-export const setAdminKey = (k) => { adminKey = k || ''; };
+export const setAdminKey = (k) => { adminKey = k || ''; if (!adminKey) dirty = false; };
 let current = sanitizeFormConfig(null);
 let source = 'padrão';
 export const getConfig = () => JSON.parse(JSON.stringify(current));
@@ -63,14 +63,21 @@ export function setConfig(cfg) {
   const stored = { ...current, updatedAt: new Date().toISOString() };
   let saved = true;
   try { localStorage.setItem(KEY, JSON.stringify(stored)); } catch { saved = false; }
-  // Administrador com chave: publica para todos os aparelhos (o servidor confere a chave).
-  if (adminKey && cloud.available()) {
-    cloud.formConfigSet(adminKey, stored).then((ok) => {
-      if (ok) source = 'nuvem (todos os aparelhos)';
-      window.dispatchEvent(new CustomEvent('formcfg-sync', { detail: { ok } }));
-    });
-  }
+  dirty = true; // só chega aos outros aparelhos quando o ADM tocar em "Salvar alterações" (publish)
   return saved;
+}
+
+let dirty = false;
+export const hasUnsaved = () => dirty;
+
+// "Salvar alterações": publica o formulário para todos os aparelhos (o servidor confere a chave do ADM).
+export async function publish() {
+  if (!adminKey || !cloud.available()) return false;
+  const stored = { ...current, updatedAt: new Date().toISOString() };
+  try { localStorage.setItem(KEY, JSON.stringify(stored)); } catch { /* ok */ }
+  const ok = await cloud.formConfigSet(adminKey, stored);
+  if (ok) { dirty = false; source = 'nuvem (todos os aparelhos)'; }
+  return ok;
 }
 
 export const exportConfigText = () => JSON.stringify({ ...current, updatedAt: new Date().toISOString() }, null, 2);

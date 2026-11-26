@@ -1,4 +1,4 @@
-# PLANTÃO ADM — versão 2.6.0
+# PLANTÃO ADM — versão 2.7.0
 
 Gerenciador de plantão administrativo hospitalar, mobile-first (PWA), sem backend, sem login e sem serviços externos.
 **Prioridade de uso:** o objetivo final é **Copiar** o relatório ou **encaminhá-lo ao WhatsApp** — esses são os dois botões principais (fixos no rodapé do relatório). Imagem/PDF são secundários.
@@ -114,6 +114,13 @@ BASE_URL=http://localhost:5174 python3 tests/e2e.py
 **Não testado na 2.2:** arrastar com o dedo em iPhone/Android reais (usei mouse e teclado), o zoom de toque duplo no Safari real, teclado virtual.
 
 ### Relatório de testes (versão 2.1)
+
+**Versão 2.7.0 — executado e aprovado** (32/32 unitários e 223/223 de ponta a ponta, também sob a CSP; nuvem simulada no navegador).
+
+### Versão 2.7.0 — código no 1º acesso e painel do ADM enxuto
+- **1º acesso:** sem o código do hospital liberado, o app só mostra a tela do código (nenhuma rota abre, nem por link direto). Depois de liberado, o aparelho não pede de novo. O código é conferido no servidor (precisa de internet só nessa primeira vez).
+- **Painel do ADM:** só edita e salva. Removidos exportar/importar/restaurar e o aviso técnico sobre `form-config.json`/Vercel. As edições ficam no aparelho do ADM até ele tocar em **Salvar alterações** (barra fixa), que publica para todos os celulares; falha de rede mostra aviso claro. Sair com alterações não salvas pede confirmação.
+- Aparelhos recebem o formulário publicado ao abrir o app (com cópia local para uso offline).
 
 **Versão 2.6.0 — executado e aprovado** (32/32 unitários e 220/220 de ponta a ponta, também sob a CSP; nuvem simulada no navegador, funções reais do banco testadas por SQL).
 

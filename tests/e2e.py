@@ -11,7 +11,7 @@ os.makedirs(SHOTS, exist_ok=True)
 RESULTS = []
 
 import json as _json
-CODE = 'HC-TESTE123'; ADMIN = 'ADM-TESTE123'; store = {}; calls = {'push': 0}; formcfg = {'cfg': {'version': 1, 'sectors': {}}}
+CODE = 'HC-TESTE123'; ADMIN = 'ADM-TESTE123'; store = {}; calls = {'push': 0}; formcfg = {'cfg': {'version': 1, 'sectors': {}}}; recent_on = {'v': False}
 def fake_supabase(route):
     """Supabase simulado em memória (nada sai da máquina)."""
     req = route.request
@@ -31,9 +31,11 @@ def fake_supabase(route):
         sh = body['p_shift']; calls['push'] += 1
         if sh['id'] not in store or store[sh['id']]['updatedAt'] < sh['updatedAt']: store[sh['id']] = sh
         out = True
-    elif fn == 'plantao_recent': out = sorted(store.values(), key=lambda x: x['updatedAt'], reverse=True)
+    elif fn == 'plantao_recent': out = [] if not recent_on['v'] else sorted(store.values(), key=lambda x: x['updatedAt'], reverse=True)
     else: out = None
     route.fulfill(status=200, headers=hdr, content_type='application/json', body=_json.dumps(out))
+
+GRANT_JS = "try { if (!localStorage.getItem('plantao-adm:cloud') && !sessionStorage.getItem('nogate')) localStorage.setItem('plantao-adm:cloud', JSON.stringify({code: 'HC-TESTE123'})); } catch (e) {}"
 
 def check(name, cond, detail=''):
     RESULTS.append((name, bool(cond), detail))
@@ -118,6 +120,7 @@ def main():
         # ============================ A) 1º plantão: fluxo completo
         ctx = p.chromium.launch_persistent_context(profile, **ctx_args)
         ctx.route('**/*.supabase.co/**', fake_supabase)
+        ctx.add_init_script(GRANT_JS)
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
@@ -347,6 +350,7 @@ def main():
         # ============================ B) 2º plantão: continuar do último
         ctx = p.chromium.launch_persistent_context(profile, **ctx_args)
         ctx.route('**/*.supabase.co/**', fake_supabase)
+        ctx.add_init_script(GRANT_JS)
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
         errors2 = []
         pg.on('pageerror', lambda e: errors2.append(str(e)))
@@ -472,6 +476,7 @@ def main():
 
         # ============================ C) outro perfil: restaurar backup + PWA offline
         ctx = p.chromium.launch_persistent_context(os.path.join(tmp, 'profile2'), **{**ctx_args, 'service_workers': 'allow'})  # esta sessão testa o PWA offline (precisa do service worker)
+        ctx.add_init_script(GRANT_JS)
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
         pg.goto(BASE + '/'); pg.wait_for_selector('#btn-start')
         check('Perfil novo: sem "Último plantão"', pg.locator('#btn-last').count() == 0)
@@ -495,10 +500,13 @@ def main():
         b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
         c2 = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='pt-BR', service_workers='block')
         c2.route('**/*.supabase.co/**', fake_supabase)
+        c2.add_init_script(GRANT_JS)
         c2.add_init_script("Object.defineProperty(window,'indexedDB',{value:undefined,configurable:true});")
         pg = c2.new_page(); pg.goto(BASE + '/'); pg.wait_for_selector('#btn-start')
         check('Sem armazenamento: aviso na Home', 'indisponível' in pg.inner_text('.banner'))
-        pg.click('#btn-start'); pg.wait_for_selector('#btn-create'); pg.fill('[data-nurse="0"]', 'Sem Banco'); pg.click('#btn-create'); pg.wait_for_timeout(500)
+        pg.click('#btn-start'); pg.wait_for_selector('#btn-create, .dlg')
+        if pg.locator('.dlg').count(): pg.click('.dlg .btn:has-text("Não, em branco")')  # (a nuvem simulada já tem plantões de outros testes)
+        pg.wait_for_selector('#btn-create'); pg.fill('[data-nurse="0"]', 'Sem Banco'); pg.click('#btn-create'); pg.wait_for_timeout(500)
         check('Sem armazenamento: avisa que NÃO foi salvo', 'NÃO foi salvo' in pg.inner_text('#toast'))
         pg.wait_for_selector('#sec-portaria'); pg.click('#sec-portaria'); pg.wait_for_selector('[data-field="equipe_completa"]')
         pg.click('[data-field="equipe_completa"] [data-v="sim"]'); pg.wait_for_timeout(500)
@@ -506,6 +514,7 @@ def main():
         c2.close()
         c3 = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='pt-BR', service_workers='block')
         c3.route('**/*.supabase.co/**', fake_supabase)
+        c3.add_init_script(GRANT_JS)
         pg = c3.new_page(); pg.goto(BASE + '/'); pg.wait_for_selector('#btn-start')
         create_shift(pg, 'Falha Escrita'); pg.click('#sec-portaria'); pg.wait_for_selector('[data-field="equipe_completa"]')
         pg.evaluate("""() => { const o = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function(){ throw new DOMException('QuotaExceededError','QuotaExceededError'); }; window.__restoreTx = () => { IDBDatabase.prototype.transaction = o; }; }""")
@@ -521,6 +530,7 @@ def main():
         # ============================ E) Revisão 3: relatório em modo WhatsApp, crédito e admin
         c4 = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='pt-BR', service_workers='block', accept_downloads=True)
         c4.route('**/*.supabase.co/**', fake_supabase)
+        c4.add_init_script(GRANT_JS)
         pg = c4.new_page(); errs4 = []
         pg.on('pageerror', lambda e: errs4.append(str(e))); pg.on('console', lambda m: errs4.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
         pg.goto(BASE + '/'); pg.wait_for_selector('#btn-start')
@@ -569,24 +579,20 @@ def main():
         # persistência após recarregar
         pg.reload(); pg.wait_for_selector('#report-preview')
         check('Edição do formulário persiste ao recarregar', 'Quantidade de macas disponíveis' in rawtext(pg))
-        # exportar / importar / restaurar
-        pg.goto(BASE + '/#/admin'); pg.wait_for_selector('#admin-pass'); pg.fill('#admin-pass', ADMIN.lower()); pg.click('#admin-enter'); pg.wait_for_selector('#cfg-export')
+        # painel do ADM: só editar e salvar (sem mensagens técnicas); "Salvar alterações" publica para todos
+        pg.goto(BASE + '/#/admin'); pg.wait_for_selector('#admin-pass'); pg.fill('#admin-pass', ADMIN.lower()); pg.click('#admin-enter'); pg.wait_for_selector('#admin-save')
         check('Admin: lista indica setor com alterações', 'alteração' in pg.inner_text('#adm-portaria'))
-        pg.evaluate("() => { window.__blobs = []; const oc = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return oc(b); }; const ac = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__dl = this.download; return; } return ac.call(this); }; }")
-        pg.click('#cfg-export'); pg.wait_for_timeout(400)
-        cfgp = os.path.join(dl_dir, 'form-config.json')
-        open(cfgp, 'wb').write(bytes(pg.evaluate("window.__blobs.at(-1).arrayBuffer().then(b => Array.from(new Uint8Array(b)))")))
-        cj = json.load(open(cfgp, encoding='utf-8'))
-        check('Exportar gera form-config.json válido com a alteração', pg.evaluate('window.__dl') == 'form-config.json' and cj['version'] == 1 and cj['sectors']['portaria']['removed'] == ['cobertura'] and len(cj['sectors']['portaria']['added']) == 1)
-        bad = os.path.join(dl_dir, 'badcfg.json'); json.dump({'foo': 1}, open(bad, 'w'))
-        pg.set_input_files('#cfg-file', bad); pg.wait_for_timeout(300)
-        check('Importar arquivo inválido é recusado', 'não é uma configuração' in pg.inner_text('#toast'))
-        pg.click('#cfg-reset'); pg.wait_for_selector('.dlg:has-text("Restaurar formulário padrão?")'); pg.click('.dlg:has-text("Restaurar formulário padrão?") .btn.danger'); pg.wait_for_timeout(300)
-        check('Restaurar padrão limpa as alterações', 'alteração' not in pg.inner_text('#adm-portaria') and 'padrão' in pg.inner_text('.topbar .sub'))
-        pg.set_input_files('#cfg-file', cfgp); pg.wait_for_selector('.dlg:has-text("Importar configuração?")'); pg.click('.dlg:has-text("Importar configuração?") .btn.primary'); pg.wait_for_timeout(300)
-        check('Importar o arquivo exportado reaplica a configuração', 'alteração' in pg.inner_text('#adm-portaria'))
+        atxt = pg.inner_text('.screen')
+        check('Admin: sem mensagem técnica (exportar/importar/form-config/Vercel) e sem "Em uso"', not any(t in atxt for t in ('form-config', 'Vercel', 'Exportar', 'Importar', 'Valer para todos', 'Em uso')) and pg.locator('#cfg-export, #cfg-import, #cfg-reset').count() == 0)
+        formcfg['cfg'] = {'version': 1, 'sectors': {}}
+        pg.click('#admin-save'); pg.wait_for_function("() => document.querySelector('#toast')?.innerText.includes('todos os aparelhos')", timeout=5000)
+        check('Admin: "Salvar alterações" publica para todos os aparelhos (servidor recebe a alteração)', formcfg['cfg']['sectors']['portaria']['removed'] == ['cobertura'] and len(formcfg['cfg']['sectors']['portaria']['added']) == 1)
+        pg.click('#adm-portaria'); pg.wait_for_selector('#admin-save')
+        check('Admin: botão Salvar alterações também fica visível dentro de cada setor', pg.locator('#admin-save').is_visible())
+        pg.goto(BASE + '/#/admin'); pg.wait_for_selector('#admin-save')
         pg.click('#admin-exit'); pg.wait_for_selector('#btn-start'); pg.goto(BASE + '/#/admin'); pg.wait_for_selector('#admin-pass')
-        check('Sair do admin tranca de novo (volta a pedir a senha)', pg.locator('#admin-pass').is_visible())
+        check('Sair do admin tranca de novo (volta a pedir a chave)', pg.locator('#admin-pass').is_visible())
+        formcfg['cfg'] = {'version': 1, 'sectors': {}}  # as próximas sessões voltam ao formulário publicado padrão
         # 320px sem rolagem horizontal nas telas novas
         pg.set_viewport_size({'width': 320, 'height': 800}); bad_r = []
         for r in ['/#/', '/#/admin']:
@@ -599,6 +605,7 @@ def main():
         # ============================ F) Revisão 4
         c5 = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='pt-BR', service_workers='block', accept_downloads=True)
         c5.route('**/*.supabase.co/**', fake_supabase)
+        c5.add_init_script(GRANT_JS)
         c5.grant_permissions(['clipboard-read', 'clipboard-write'], origin=BASE)
         pg = c5.new_page(); errs5 = []
         pg.on('pageerror', lambda e: errs5.append(str(e))); pg.on('console', lambda m: errs5.append(m.text) if m.type == 'error' else None)
@@ -752,27 +759,35 @@ def main():
         c5.close()
 
         # ---- G: sincronização com a nuvem (Supabase simulado em memória; nada sai da máquina)
-        def dev(name):
+        def dev(name, gate=False):
             c = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='pt-BR', service_workers='block')
             c.route('**/*.supabase.co/**', fake_supabase)
+            if gate: c.add_init_script("try { sessionStorage.setItem('nogate', '1'); } catch (e) {}")  # aparelho novo: sem o código liberado
+            c.add_init_script(GRANT_JS)
             q = c.new_page(); q.errs = []
             q.on('pageerror', lambda e: q.errs.append(str(e))); q.on('console', lambda m: q.errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
             return c, q
-        cA, pa_ = dev('A')
-        pa_.goto(BASE + '/'); pa_.wait_for_selector('#btn-start'); pa_.click('#btn-backup'); pa_.wait_for_selector('#cloud-code')
-        check('Nuvem: campo de código aparece em Backup e sincronização', pa_.locator('#btn-cloud-on').is_visible())
-        pa_.fill('#cloud-code', 'HC-ERRADO99'); pa_.click('#btn-cloud-on'); pa_.wait_for_selector('#cloud-msg:not([hidden])')
-        check('Nuvem: código errado é recusado com mensagem clara', 'não reconhecido' in pa_.inner_text('#cloud-msg') and pa_.locator('#cloud-status').count() == 0)
-        pa_.fill('#cloud-code', 'hc-teste123'); pa_.click('#btn-cloud-on'); pa_.wait_for_selector('#cloud-status')
-        check('Nuvem: código correto liga a sincronização (aceita minúsculas)', 'Sincronização ligada' in pa_.inner_text('#cloud-status'))
-        pa_.goto(BASE + '/'); pa_.wait_for_selector('#btn-start')
+        store.clear(); recent_on['v'] = True  # a partir daqui a nuvem simulada devolve plantões de outros aparelhos
+        cA, pa_ = dev('A', gate=True)
+        pa_.goto(BASE + '/'); pa_.wait_for_selector('#gate-code')
+        check('Acesso: 1º acesso mostra só a tela do código (sem Iniciar plantão)', pa_.locator('#btn-start').count() == 0 and pa_.locator('#gate-enter').is_visible())
+        pa_.goto(BASE + '/#/novo'); pa_.wait_for_selector('#gate-code')
+        check('Acesso: não dá para pular a tela do código por link direto', pa_.locator('#btn-create').count() == 0)
+        pa_.fill('#gate-code', 'HC-ERRADO99'); pa_.click('#gate-enter'); pa_.wait_for_selector('#gate-error:not([hidden])')
+        check('Acesso: código errado é recusado com mensagem clara', 'não reconhecido' in pa_.inner_text('#gate-error') and pa_.locator('#btn-start').count() == 0)
+        pa_.fill('#gate-code', 'hc-teste123'); pa_.click('#gate-enter'); pa_.wait_for_selector('#btn-start')
+        check('Acesso: código correto libera o aparelho (aceita minúsculas)', pa_.locator('#btn-start').is_visible())
+        pa_.reload(); pa_.wait_for_selector('#btn-start')
+        check('Acesso: depois de liberado, não pede o código de novo (nem ao recarregar)', pa_.locator('#gate-code').count() == 0)
+        pa_.click('#btn-backup'); pa_.wait_for_selector('#cloud-status')
+        check('Backup: mostra que a sincronização está ligada (sem campo de código)', pa_.locator('#cloud-code, #btn-cloud-off').count() == 0)
+        pa_.keyboard.press('Escape'); pa_.goto(BASE + '/'); pa_.wait_for_selector('#btn-start')
         create_shift(pa_, 'Aparelho A')
         fill_sector(pa_, 'rouparia', dict(enxoval_suficiente='sim', quantidade='33', reposicao_urgente='nao'))
         pa_.wait_for_timeout(800)
         check('Nuvem: plantão é enviado em segundo plano ao preencher', calls['push'] >= 1 and any(v['answers'].get('rouparia', {}).get('quantidade') == '33' for v in store.values()), str(calls))
-        cB, pb_ = dev('B')
-        pb_.goto(BASE + '/'); pb_.wait_for_selector('#btn-start'); pb_.click('#btn-backup'); pb_.wait_for_selector('#cloud-code')
-        pb_.fill('#cloud-code', CODE); pb_.click('#btn-cloud-on'); pb_.wait_for_selector('#cloud-status'); pb_.goto(BASE + '/'); pb_.wait_for_selector('#btn-start')
+        cB, pb_ = dev('B', gate=True)
+        pb_.goto(BASE + '/'); pb_.wait_for_selector('#gate-code'); pb_.fill('#gate-code', CODE); pb_.click('#gate-enter'); pb_.wait_for_selector('#btn-start')
         pb_.click('#btn-start'); pb_.wait_for_selector('.dlg')
         check('Nuvem: OUTRO aparelho (vazio) oferece continuar do último plantão do aparelho A', 'Aparelho A' in pb_.inner_text('.dlg') and pb_.locator('.dlg').count() == 1)
         pb_.click('.dlg .btn:has-text("Sim, continuar")'); pb_.wait_for_selector('#btn-create')
@@ -789,15 +804,18 @@ def main():
         # formulário publicado pelo ADM na nuvem chega a outro aparelho
         import datetime as _dt
         formcfg['cfg'] = {'version': 1, 'sectors': {'rouparia': {'removed': [], 'labels': {'quantidade': 'Quantidade vinda da nuvem'}, 'added': []}}, 'updatedAt': _dt.datetime.now(_dt.timezone.utc).isoformat().replace('+00:00', 'Z')}
-        cC, pc_ = dev('C')
-        pc_.goto(BASE + '/'); pc_.wait_for_selector('#btn-start'); pc_.click('#btn-backup'); pc_.wait_for_selector('#cloud-code'); pc_.fill('#cloud-code', CODE); pc_.click('#btn-cloud-on'); pc_.wait_for_selector('#cloud-status')
+        cC, pc_ = dev('C', gate=True)
+        pc_.goto(BASE + '/'); pc_.wait_for_selector('#gate-code'); pc_.fill('#gate-code', CODE); pc_.click('#gate-enter'); pc_.wait_for_selector('#btn-start')
         pc_.reload(); pc_.wait_for_selector('#btn-start'); create_shift(pc_, 'Aparelho C'); pc_.click('#sec-rouparia'); pc_.wait_for_selector('[data-field="quantidade"]')
         check('Nuvem: formulário publicado pelo ADM vale para outro aparelho', 'Quantidade vinda da nuvem' in pc_.inner_text('[data-field="quantidade"]'))
-        # ADM em outro aparelho publica (restaurar padrão) com a chave verificada
+        # ADM em outro aparelho: edita e toca em Salvar alterações (publica com a chave verificada)
         pc_.goto(BASE + '/#/admin'); pc_.wait_for_selector('#admin-pass'); pc_.fill('#admin-pass', 'ADM-ERRADA9'); pc_.click('#admin-enter'); pc_.wait_for_selector('#admin-error:not([hidden])')
         check('Nuvem: chave de ADM errada é barrada pelo servidor', pc_.locator('#adm-portaria').count() == 0 and 'incorreta' in pc_.inner_text('#admin-error'))
-        pc_.fill('#admin-pass', ADMIN); pc_.click('#admin-enter'); pc_.wait_for_selector('#cfg-reset'); pc_.click('#cfg-reset'); pc_.wait_for_selector('.dlg'); pc_.click('.dlg .btn:has-text("Restaurar")'); pc_.wait_for_timeout(600)
-        check('Nuvem: ADM publica a alteração (servidor recebe o formulário padrão)', formcfg['cfg'].get('sectors') == {})
+        pc_.fill('#admin-pass', ADMIN); pc_.click('#admin-enter'); pc_.wait_for_selector('#admin-save'); pc_.click('#adm-farmacia'); pc_.wait_for_selector('[data-adm]')
+        pc_.fill('[data-adm] input >> nth=0', 'Pergunta editada pelo ADM'); pc_.keyboard.press('Tab'); pc_.wait_for_timeout(300)
+        check('Nuvem: antes de salvar, a edição ainda NÃO chegou ao servidor', 'farmacia' not in formcfg['cfg'].get('sectors', {}))
+        pc_.click('#admin-save'); pc_.wait_for_timeout(700)
+        check('Nuvem: ADM publica a alteração ao tocar em Salvar alterações', 'Pergunta editada pelo ADM' in str(formcfg['cfg']['sectors'].get('farmacia')))
         check('Nuvem: sem erros de console (ADM)', not pc_.errs, str(pc_.errs[:3]))
         cC.close()
         cA.close(); cB.close()
