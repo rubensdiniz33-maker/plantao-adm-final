@@ -1,4 +1,4 @@
-# PLANTÃO ADM — versão 2.7.0
+# PLANTÃO ADM — versão 2.8.0
 
 Gerenciador de plantão administrativo hospitalar, mobile-first (PWA), sem backend, sem login e sem serviços externos.
 **Prioridade de uso:** o objetivo final é **Copiar** o relatório ou **encaminhá-lo ao WhatsApp** — esses são os dois botões principais (fixos no rodapé do relatório). Imagem/PDF são secundários.
@@ -114,6 +114,16 @@ BASE_URL=http://localhost:5174 python3 tests/e2e.py
 **Não testado na 2.2:** arrastar com o dedo em iPhone/Android reais (usei mouse e teclado), o zoom de toque duplo no Safari real, teclado virtual.
 
 ### Relatório de testes (versão 2.1)
+
+**Versão 2.8.0 — executado e aprovado** (32/32 unitários e 231/231 de ponta a ponta, também sob a CSP; nuvem simulada no navegador; funções reais do banco testadas por SQL com o papel `anon`).
+
+### Versão 2.8.0 — identificação no 1º acesso e endurecimento
+- **1º acesso com 3 campos:** código do hospital, nome completo e "como você quer ser chamado(a)" (nome exibido na mensagem do WhatsApp; vem preenchido no campo do enfermeiro ao iniciar plantão). Registrado no Supabase (`members`) com um **identificador aleatório do aparelho** (não é o IP).
+- **Limite de tentativas:** mais de 60 códigos/chaves errados em 10 min bloqueiam novas tentativas por até 10 min (`auth_attempts`).
+- **Relógio adiantado:** o servidor limita a data de atualização a "agora + 5 min".
+- **Teto de volume:** 500 plantões por grupo (os mais antigos saem); cada plantão ≤ 300 KB.
+- **Código trocado:** se o servidor deixar de aceitar o código, o aparelho volta a pedir a identificação.
+- Código/chave inválidos agora retornam vazio/falso (para registrar a tentativa) em vez de erro.
 
 **Versão 2.7.0 — executado e aprovado** (32/32 unitários e 223/223 de ponta a ponta, também sob a CSP; nuvem simulada no navegador).
 

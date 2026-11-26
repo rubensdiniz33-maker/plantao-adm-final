@@ -42,7 +42,7 @@ async function rpc(fn, args, timeoutMs = 8000) {
       let msg = '';
       try { msg = (await res.json())?.message || ''; } catch { /* sem corpo */ }
       const e = new Error(msg || `HTTP ${res.status}`);
-      e.code = /codigo_invalido/.test(msg) ? 'bad_code' : 'http';
+      e.code = /muitas_tentativas/.test(msg) ? 'throttled' : 'http';
       throw e;
     }
     return await res.json();
@@ -51,18 +51,49 @@ async function rpc(fn, args, timeoutMs = 8000) {
 
 // Valida um código e devolve o nome do hospital/grupo (lança erro se inválido ou sem internet).
 export async function check(code) {
-  return rpc('plantao_check', { p_code: code });
+  const name = await rpc('plantao_check', { p_code: code });
+  if (name == null) { const e = new Error('codigo_invalido'); e.code = 'bad_code'; throw e; }
+  return name;
+}
+
+// ---------- Identificação do aparelho (1º acesso): código + nome + nome exibido na mensagem ----------
+// device = identificador aleatório gerado neste aparelho (NÃO é o IP). Fica só neste navegador.
+const PROFILE = 'plantao-adm:profile';
+let memProfile = null;
+const newDeviceId = () => {
+  try { if (crypto.randomUUID) return crypto.randomUUID(); } catch { /* usa alternativa */ }
+  return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+};
+export function getProfile() {
+  try { const p = JSON.parse(localStorage.getItem(PROFILE) || 'null'); if (p && p.device && p.full && p.display) return p; } catch { /* memória */ }
+  return memProfile;
+}
+export const hasProfile = () => !!getProfile();
+export async function register(code, full, display) {
+  const old = getProfile();
+  const device = old?.device || newDeviceId();
+  const ok = await rpc('plantao_register', { p_code: code, p_device: device, p_full: full, p_display: display });
+  if (ok !== true) { const e = new Error('codigo_invalido'); e.code = 'bad_code'; throw e; }
+  memProfile = { device, full, display };
+  try { localStorage.setItem(PROFILE, JSON.stringify(memProfile)); } catch { /* memória */ }
+  setCode(code);
+  return memProfile;
 }
 
 // Envia um plantão (em segundo plano). Falhou? Entra na fila para tentar de novo.
 export async function push(shift) {
   if (!enabled()) return false;
   try {
-    await rpc('plantao_push', { p_code: getCode(), p_shift: shift });
+    const ok = await rpc('plantao_push', { p_code: getCode(), p_shift: shift });
+    if (ok === false) { // código não vale mais (foi trocado): volta a pedir o código neste aparelho
+      clearCode();
+      window.dispatchEvent(new Event('cloud-locked'));
+      return false;
+    }
     setPending(getPending().filter((id) => id !== shift.id));
     return true;
-  } catch (e) {
-    if (e.code !== 'bad_code') setPending([...getPending(), shift.id]);
+  } catch {
+    setPending([...getPending(), shift.id]);
     return false;
   }
 }
@@ -94,11 +125,15 @@ export async function recent(limit = 20) {
 export const cached = (id) => remote.get(id);
 
 // ---------- Administrador: chave própria, verificada no servidor ----------
-export async function adminCheck(key) { return rpc('plantao_admin_check', { p_admin: key }); }
+export async function adminCheck(key) {
+  const ok = await rpc('plantao_admin_check', { p_admin: key });
+  if (ok !== true) throw new Error('admin_invalido');
+  return true;
+}
 export async function formConfigGet(timeoutMs = 2500) {
   if (!enabled()) return null;
   try { const c = await rpc('plantao_formconfig_get', { p_code: getCode() }, timeoutMs); return c && typeof c === 'object' ? c : null; } catch { return null; }
 }
 export async function formConfigSet(key, cfg) {
-  try { await rpc('plantao_formconfig_set', { p_admin: key, p_config: cfg }); return true; } catch { return false; }
+  try { return (await rpc('plantao_formconfig_set', { p_admin: key, p_config: cfg })) === true; } catch { return false; }
 }

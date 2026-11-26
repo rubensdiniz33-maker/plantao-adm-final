@@ -12,3 +12,6 @@ revoke all on public.workspaces, public.shifts from anon, authenticated;
 -- alter table public.workspaces add column admin_hash text unique, add column form_config jsonb not null default '{"version":1,"sectors":{}}';
 -- Funções: _plantao_admin_ws, plantao_admin_check(p_admin), plantao_formconfig_get(p_code), plantao_formconfig_set(p_admin, p_config).
 -- Trocar a chave do ADM: update public.workspaces set admin_hash = encode(sha256(convert_to(upper('ADM-NOVACHAVE'), 'utf8')), 'hex');
+-- v2.8.0: tabelas auth_attempts (limite de tentativas) e members (identificação: workspace_id, device_id, full_name, display_name).
+-- Funções novas/atualizadas: plantao_register(p_code, p_device, p_full, p_display); _plantao_ws/_plantao_admin_ws devolvem NULL em código inválido e bloqueiam após 60 falhas/10 min.
+-- plantao_push: data limitada a now()+5min, teto de 500 plantões por grupo, 300 KB por plantão.

@@ -305,8 +305,8 @@ function defaultDraft() {
   const night = hr >= 17 || hr < 5;
   if (night && hr < 5) d.setDate(d.getDate() - 1);
   return night
-    ? { type: 'N', date: todayISO(d), start: '19:00', end: '07:00', nurses: [''] }
-    : { type: 'MT', date: todayISO(d), start: '07:00', end: '19:00', nurses: [''] };
+    ? { type: 'N', date: todayISO(d), start: '19:00', end: '07:00', nurses: [cloud.getProfile()?.display || ''] }
+    : { type: 'MT', date: todayISO(d), start: '07:00', end: '19:00', nurses: [cloud.getProfile()?.display || ''] };
 }
 const TYPE_DEFAULTS = { MT: ['07:00', '19:00'], N: ['19:00', '07:00'] };
 
@@ -1093,7 +1093,7 @@ function screenAdminLogin() {
       formcfg.setAdminKey(key.toUpperCase()); adminOk = true; screenAdmin();
     } catch (e) {
       if (btn) btn.disabled = false;
-      fail(e.message && /admin_invalido/.test(e.message) ? 'Chave incorreta.' : 'Sem conexão com a internet. O acesso do ADM exige conexão.');
+      fail(/admin_invalido/.test(e.message || '') ? 'Chave incorreta.' : e.code === 'throttled' ? 'Muitas tentativas. Aguarde alguns minutos.' : 'Sem conexão com a internet. O acesso do ADM exige conexão.');
     }
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') enter(); });
@@ -1211,37 +1211,47 @@ function screenAdminSector(sector) {
     adminSaveBar()));
 }
 
-// Primeiro acesso: o código do hospital libera o uso do aparelho (depois não pede mais).
+// Primeiro acesso: código do hospital + identificação (nome e como aparece no WhatsApp). Depois não pede mais.
 function screenGate() {
+  const old = cloud.getProfile();
   const msg = h('p', { class: 'err-inline', id: 'gate-error', role: 'alert', hidden: true });
-  const input = h('input', { class: 'input', type: 'text', id: 'gate-code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '24', placeholder: 'Código do hospital (ex.: HC-XXXXXXXX)', enterkeyhint: 'go', 'aria-label': 'Código do hospital' });
+  const code = h('input', { class: 'input', type: 'text', id: 'gate-code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '24', placeholder: 'HC-XXXXXXXX', 'aria-label': 'Código do hospital', value: cloud.getCode() || '' });
+  const full = h('input', { class: 'input', type: 'text', id: 'gate-name', autocomplete: 'name', maxlength: '80', placeholder: 'Ex.: Maria da Silva Souza', 'aria-label': 'Nome completo', value: old?.full || '' });
+  const display = h('input', { class: 'input', type: 'text', id: 'gate-display', autocomplete: 'off', maxlength: '30', placeholder: 'Ex.: Maria Silva', 'aria-label': 'Como você quer ser chamado(a)', value: old?.display || '' });
   const btn = h('button', { class: 'btn primary lg block', type: 'button', id: 'gate-enter', onclick: async () => {
-    const code = input.value.trim().toUpperCase();
+    const c = code.value.trim().toUpperCase(), f = full.value.trim().replace(/\s+/g, ' '), d = display.value.trim().replace(/\s+/g, ' ');
     msg.hidden = true;
-    if (code.length < 6) { msg.textContent = 'Digite o código completo.'; msg.hidden = false; input.focus(); return; }
+    const bad = (t, el) => { msg.textContent = t; msg.hidden = false; el.focus(); };
+    if (c.length < 6) return bad('Digite o código do hospital.', code);
+    if (f.length < 3) return bad('Digite seu nome completo.', full);
+    if (d.length < 2) return bad('Digite como você quer ser chamado(a).', display);
     btn.disabled = true;
     try {
-      await cloud.check(code);
-      cloud.setCode(code);
+      await cloud.register(c, f, d);
       await formcfg.loadFormConfig();
       storage.listShifts().then((all) => all.slice(0, 30).forEach((s) => cloud.push(s))).catch(() => {});
-      toast('Aparelho liberado', 'ok');
+      toast(`Aparelho liberado. Olá, ${d}!`, 'ok');
       go('#/'); route();
     } catch (e) {
       btn.disabled = false;
-      msg.textContent = e.code === 'bad_code' ? 'Código não reconhecido. Confira com a coordenação.' : 'Sem conexão com a internet. Conecte-se para liberar este aparelho.';
-      msg.hidden = false; input.select();
+      if (e.code === 'bad_code') { bad('Código não reconhecido. Confira com a coordenação.', code); code.select(); }
+      else if (e.code === 'throttled') bad('Muitas tentativas. Aguarde alguns minutos e tente de novo.', code);
+      else bad('Sem conexão com a internet. Conecte-se para liberar este aparelho.', code);
     }
-  } }, icon('check'), 'Liberar este aparelho');
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); });
+  } }, icon('check'), 'Entrar');
+  [code, full, display].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); }));
   mount(h('main', { class: 'screen home' },
     h('div', { class: 'content' },
       h('div', { class: 'card stack' },
-        h('h2', null, 'Acesso dos enfermeiros'),
-        h('p', { class: 'note' }, 'Digite o código do hospital para liberar este aparelho. Isso só é pedido no primeiro acesso.'),
-        input, msg, btn),
+        h('h2', { style: 'margin:0' }, 'Primeiro acesso'),
+        h('p', { class: 'note' }, 'Identifique-se para liberar este aparelho. Isso só é pedido uma vez.'),
+        h('label', { class: 'stack', style: 'gap:6px', for: 'gate-code' }, h('b', null, 'Código do hospital'), code),
+        h('label', { class: 'stack', style: 'gap:6px', for: 'gate-name' }, h('b', null, 'Nome completo'), full),
+        h('label', { class: 'stack', style: 'gap:6px', for: 'gate-display' }, h('b', null, 'Como você quer ser chamado(a)'), display,
+          h('span', { class: 'note' }, 'Este é o nome que será exibido na mensagem do WhatsApp.')),
+        msg, btn),
       credit())));
-  input.focus();
+  (old ? display : code).focus();
 }
 
 // =====================================================================
@@ -1252,7 +1262,7 @@ async function route() {
   commitSector(true);
   await flush();
   const parts = (location.hash.replace(/^#/, '') || '/').split('/').filter(Boolean);
-  if (cloud.available() && !cloud.enabled() && parts[0] !== 'admin') return screenGate(); // 1º acesso: pede o código do hospital
+  if (cloud.available() && (!cloud.enabled() || !cloud.hasProfile()) && parts[0] !== 'admin') return screenGate(); // 1º acesso: pede o código do hospital
   try {
     if (!parts.length) return screenHome(await storage.listShifts());
     if (parts[0] === 'admin') return screenAdminRoute(parts[1]);
@@ -1304,6 +1314,7 @@ async function migrateSavedPreviews() {
   const st = await storage.init();
   if (!st.persistent) setSave('volatile');
   else await recoverJournal();
+  window.addEventListener('cloud-locked', () => { toast('O código mudou. Digite o novo código para continuar.', 'error'); route(); });
   await migrateSavedPreviews();
   const retry = () => cloud.flushPending((id) => storage.getShift(id));
   retry(); window.addEventListener('online', retry);

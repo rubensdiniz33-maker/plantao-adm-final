@@ -11,7 +11,7 @@ os.makedirs(SHOTS, exist_ok=True)
 RESULTS = []
 
 import json as _json
-CODE = 'HC-TESTE123'; ADMIN = 'ADM-TESTE123'; store = {}; calls = {'push': 0}; formcfg = {'cfg': {'version': 1, 'sectors': {}}}; recent_on = {'v': False}
+CODE = 'HC-TESTE123'; ADMIN = 'ADM-TESTE123'; store = {}; calls = {'push': 0, 'fn': []}; members = []; formcfg = {'cfg': {'version': 1, 'sectors': {}}}; recent_on = {'v': False}; flags = {'locked': False, 'throttle': False}
 def fake_supabase(route):
     """Supabase simulado em memória (nada sai da máquina)."""
     req = route.request
@@ -19,23 +19,32 @@ def fake_supabase(route):
     if req.method == 'OPTIONS':
         return route.fulfill(status=204, headers=hdr)
     fn = req.url.rsplit('/', 1)[-1]; body = _json.loads(req.post_data or '{}')
-    def bad(m): return route.fulfill(status=400, headers=hdr, content_type='application/json', body=_json.dumps({'message': m}))
-    if fn.startswith('plantao_admin') or fn == 'plantao_formconfig_set':
-        if str(body.get('p_admin', '')).upper() != ADMIN: return bad('admin_invalido')
-    elif body.get('p_code', '').upper() != CODE: return bad('codigo_invalido')
-    if fn == 'plantao_check': out = 'Hospital Teste'
-    elif fn == 'plantao_admin_check': out = True
-    elif fn == 'plantao_formconfig_get': out = formcfg['cfg']
-    elif fn == 'plantao_formconfig_set': formcfg['cfg'] = body['p_config']; out = True
+    if body.get('p_admin') is not None:
+        ok = str(body.get('p_admin', '')).upper() == ADMIN
+    else:
+        ok = str(body.get('p_code', '')).upper() == CODE
+    calls['fn'].append(fn)
+    if flags['throttle']: return route.fulfill(status=400, headers=hdr, content_type='application/json', body=_json.dumps({'message': 'muitas_tentativas'}))
+    if flags['locked'] and fn == 'plantao_push': return route.fulfill(status=200, headers=hdr, content_type='application/json', body='false')
+    if fn == 'plantao_check': out = 'Hospital Teste' if ok else None
+    elif fn == 'plantao_register':
+        if ok: members.append({k: body[k] for k in ('p_device', 'p_full', 'p_display')})
+        out = ok
+    elif fn == 'plantao_admin_check': out = ok
+    elif fn == 'plantao_formconfig_get': out = formcfg['cfg'] if ok else None
+    elif fn == 'plantao_formconfig_set':
+        if ok: formcfg['cfg'] = body['p_config']
+        out = ok
     elif fn == 'plantao_push':
-        sh = body['p_shift']; calls['push'] += 1
-        if sh['id'] not in store or store[sh['id']]['updatedAt'] < sh['updatedAt']: store[sh['id']] = sh
-        out = True
-    elif fn == 'plantao_recent': out = [] if not recent_on['v'] else sorted(store.values(), key=lambda x: x['updatedAt'], reverse=True)
+        if ok:
+            sh = body['p_shift']; calls['push'] += 1
+            if sh['id'] not in store or store[sh['id']]['updatedAt'] < sh['updatedAt']: store[sh['id']] = sh
+        out = ok
+    elif fn == 'plantao_recent': out = [] if not (ok and recent_on['v']) else sorted(store.values(), key=lambda x: x['updatedAt'], reverse=True)
     else: out = None
     route.fulfill(status=200, headers=hdr, content_type='application/json', body=_json.dumps(out))
 
-GRANT_JS = "try { if (!localStorage.getItem('plantao-adm:cloud') && !sessionStorage.getItem('nogate')) localStorage.setItem('plantao-adm:cloud', JSON.stringify({code: 'HC-TESTE123'})); } catch (e) {}"
+GRANT_JS = "try { if (!localStorage.getItem('plantao-adm:cloud') && !sessionStorage.getItem('nogate')) { localStorage.setItem('plantao-adm:cloud', JSON.stringify({code: 'HC-TESTE123'})); localStorage.setItem('plantao-adm:profile', JSON.stringify({device: 'dev-teste-0123456789abcdef', full: 'Enf Teste Silva', display: 'Enf Teste'})); } } catch (e) {}"
 
 def check(name, cond, detail=''):
     RESULTS.append((name, bool(cond), detail))
@@ -149,6 +158,8 @@ def main():
 
         pg.click('#btn-start'); pg.wait_for_selector('#btn-create')
         check('1º plantão: sem pergunta de continuar (não há plantão anterior)', pg.locator('.dlg').count() == 0)
+        check('Abertura: campo do enfermeiro já vem com o nome exibido da identificação', pg.input_value('[data-nurse="0"]') == 'Enf Teste')
+        pg.fill('[data-nurse="0"]', '')
         pg.click('#btn-create'); pg.wait_for_timeout(200)
         check('Abertura: bloqueia sem enfermeiro', pg.locator('#btn-to-panel').count() == 0 and 'enfermeiro' in pg.inner_text('main').lower())
         pg.click('#type-N'); pg.fill('#f-date', '2026-11-13'); pg.fill('[data-nurse="0"]', 'Rubens')
@@ -377,7 +388,7 @@ def main():
         pg.click('.dlg .btn:has-text("Sim, continuar")'); pg.wait_for_selector('#btn-create')
         chips = pg.eval_on_selector_all('#recent-nurses .chip', 'els => els.map(e => e.textContent)')
         check('Enfermeiros recentes aparecem como atalhos', chips == ['Rubens', 'Alana'], str(chips))
-        pg.click('#recent-nurses .chip[data-name="Alana"]')
+        pg.fill('[data-nurse="0"]', ''); pg.click('#recent-nurses .chip[data-name="Alana"]')
         check('Atalho preenche o enfermeiro com um toque', pg.input_value('[data-nurse="0"]') == 'Alana' and pg.locator('#recent-nurses .chip[data-name="Alana"]').count() == 0)
         pg.click('#type-MT'); pg.fill('#f-date', '2026-11-14')
         check('Abertura: Copiar e WhatsApp ficam fixos na barra inferior junto do botão de começar', pg.locator('.actionbar #btn-copy-open').count() == 1 and pg.locator('.actionbar #btn-wa-open').count() == 1 and pg.locator('.actionbar #btn-create').count() == 1)
@@ -759,6 +770,8 @@ def main():
         c5.close()
 
         # ---- G: sincronização com a nuvem (Supabase simulado em memória; nada sai da máquina)
+        def enter(q, code=CODE, full='Maria da Silva Souza', display='Maria Silva'):
+            q.fill('#gate-code', code); q.fill('#gate-name', full); q.fill('#gate-display', display); q.click('#gate-enter')
         def dev(name, gate=False):
             c = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='pt-BR', service_workers='block')
             c.route('**/*.supabase.co/**', fake_supabase)
@@ -773,10 +786,19 @@ def main():
         check('Acesso: 1º acesso mostra só a tela do código (sem Iniciar plantão)', pa_.locator('#btn-start').count() == 0 and pa_.locator('#gate-enter').is_visible())
         pa_.goto(BASE + '/#/novo'); pa_.wait_for_selector('#gate-code')
         check('Acesso: não dá para pular a tela do código por link direto', pa_.locator('#btn-create').count() == 0)
-        pa_.fill('#gate-code', 'HC-ERRADO99'); pa_.click('#gate-enter'); pa_.wait_for_selector('#gate-error:not([hidden])')
-        check('Acesso: código errado é recusado com mensagem clara', 'não reconhecido' in pa_.inner_text('#gate-error') and pa_.locator('#btn-start').count() == 0)
-        pa_.fill('#gate-code', 'hc-teste123'); pa_.click('#gate-enter'); pa_.wait_for_selector('#btn-start')
-        check('Acesso: código correto libera o aparelho (aceita minúsculas)', pa_.locator('#btn-start').is_visible())
+        check('Acesso: 3 campos (código, nome completo, como ser chamado) e observação sobre o WhatsApp', pa_.locator('#gate-code, #gate-name, #gate-display').count() == 3 and 'exibido na mensagem do WhatsApp' in pa_.inner_text('.card'))
+        pa_.fill('#gate-code', CODE); pa_.click('#gate-enter'); pa_.wait_for_selector('#gate-error:not([hidden])')
+        check('Acesso: nome é obrigatório (aviso claro, não libera)', 'nome completo' in pa_.inner_text('#gate-error').lower() and pa_.locator('#btn-start').count() == 0)
+        pa_.fill('#gate-name', 'Maria da Silva Souza'); pa_.click('#gate-enter')
+        check('Acesso: "como ser chamado" também é obrigatório', 'chamado' in pa_.inner_text('#gate-error') and pa_.locator('#btn-start').count() == 0)
+        enter(pa_, 'HC-ERRADO99'); pa_.wait_for_selector('#gate-error:not([hidden])'); pa_.wait_for_function("() => document.querySelector('#gate-error').innerText.includes('reconhecido')")
+        check('Acesso: código errado é recusado com mensagem clara', 'não reconhecido' in pa_.inner_text('#gate-error') and pa_.locator('#btn-start').count() == 0 and not members)
+        flags['throttle'] = True; enter(pa_, CODE); pa_.wait_for_function("() => document.querySelector('#gate-error').innerText.includes('Muitas tentativas')")
+        check('Acesso: bloqueio por excesso de tentativas mostra aviso para aguardar', pa_.locator('#btn-start').count() == 0)
+        flags['throttle'] = False
+        enter(pa_, 'hc-teste123'); pa_.wait_for_selector('#btn-start')
+        check('Acesso: código + identificação corretos liberam o aparelho (aceita minúsculas)', pa_.locator('#btn-start').is_visible())
+        check('Acesso: identificação registrada com id aleatório do aparelho (não é IP)', len(members) == 1 and members[0]['p_display'] == 'Maria Silva' and members[0]['p_full'] == 'Maria da Silva Souza' and len(members[0]['p_device']) >= 16 and '.' not in members[0]['p_device'].replace('-', '') and 'ip' not in str(members[0]).lower().replace('display', ''))
         pa_.reload(); pa_.wait_for_selector('#btn-start')
         check('Acesso: depois de liberado, não pede o código de novo (nem ao recarregar)', pa_.locator('#gate-code').count() == 0)
         pa_.click('#btn-backup'); pa_.wait_for_selector('#cloud-status')
@@ -786,8 +808,19 @@ def main():
         fill_sector(pa_, 'rouparia', dict(enxoval_suficiente='sim', quantidade='33', reposicao_urgente='nao'))
         pa_.wait_for_timeout(800)
         check('Nuvem: plantão é enviado em segundo plano ao preencher', calls['push'] >= 1 and any(v['answers'].get('rouparia', {}).get('quantidade') == '33' for v in store.values()), str(calls))
+        pa_.goto(BASE + '/'); pa_.wait_for_selector('#btn-start'); pa_.click('#btn-start'); pa_.wait_for_selector('.dlg, #btn-create')
+        if pa_.locator('.dlg').count(): pa_.click('.dlg .btn:has-text("Não, em branco")')
+        pa_.wait_for_selector('#btn-create')
+        check('Acesso: nome exibido já vem preenchido no campo do enfermeiro da mensagem', pa_.input_value('[data-nurse="0"]') == 'Maria Silva')
+        pa_.goto(BASE + '/'); pa_.wait_for_selector('#btn-start')
+        # código trocado no servidor: o aparelho volta a pedir o código
+        flags['locked'] = True
+        pa_.click('#btn-resume'); pa_.wait_for_selector('#sec-portaria'); pa_.click('#sec-portaria'); pa_.wait_for_selector('[data-field]'); pa_.click('[data-field] [data-v="sim"]'); pa_.wait_for_selector('#gate-code', timeout=8000)
+        check('Segurança: se o código for trocado no servidor, o aparelho volta a pedir o código', pa_.locator('#gate-code').is_visible() and pa_.locator('#btn-start').count() == 0)
+        flags['locked'] = False
+        enter(pa_, CODE); pa_.wait_for_selector('#btn-start')
         cB, pb_ = dev('B', gate=True)
-        pb_.goto(BASE + '/'); pb_.wait_for_selector('#gate-code'); pb_.fill('#gate-code', CODE); pb_.click('#gate-enter'); pb_.wait_for_selector('#btn-start')
+        pb_.goto(BASE + '/'); pb_.wait_for_selector('#gate-code'); enter(pb_, CODE, 'Joana Lima Prado', 'Joana'); pb_.wait_for_selector('#btn-start')
         pb_.click('#btn-start'); pb_.wait_for_selector('.dlg')
         check('Nuvem: OUTRO aparelho (vazio) oferece continuar do último plantão do aparelho A', 'Aparelho A' in pb_.inner_text('.dlg') and pb_.locator('.dlg').count() == 1)
         pb_.click('.dlg .btn:has-text("Sim, continuar")'); pb_.wait_for_selector('#btn-create')
@@ -805,7 +838,7 @@ def main():
         import datetime as _dt
         formcfg['cfg'] = {'version': 1, 'sectors': {'rouparia': {'removed': [], 'labels': {'quantidade': 'Quantidade vinda da nuvem'}, 'added': []}}, 'updatedAt': _dt.datetime.now(_dt.timezone.utc).isoformat().replace('+00:00', 'Z')}
         cC, pc_ = dev('C', gate=True)
-        pc_.goto(BASE + '/'); pc_.wait_for_selector('#gate-code'); pc_.fill('#gate-code', CODE); pc_.click('#gate-enter'); pc_.wait_for_selector('#btn-start')
+        pc_.goto(BASE + '/'); pc_.wait_for_selector('#gate-code'); enter(pc_, CODE, 'Carla Dias Rocha', 'Carla'); pc_.wait_for_selector('#btn-start')
         pc_.reload(); pc_.wait_for_selector('#btn-start'); create_shift(pc_, 'Aparelho C'); pc_.click('#sec-rouparia'); pc_.wait_for_selector('[data-field="quantidade"]')
         check('Nuvem: formulário publicado pelo ADM vale para outro aparelho', 'Quantidade vinda da nuvem' in pc_.inner_text('[data-field="quantidade"]'))
         # ADM em outro aparelho: edita e toca em Salvar alterações (publica com a chave verificada)
