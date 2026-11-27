@@ -407,3 +407,38 @@ html, body, button, a, input, textarea, select, label, summary, [role='button'] 
 @media (max-width: 359px) { #btn-report-sector .ell { display: none; } #btn-report-sector { min-width: 52px; padding: 0; } }
 
 html, body { overscroll-behavior-y: none; }
+
+/* ---------- Tela de abertura: compacta, sem rolagem ---------- */
+.opening .content { padding: 8px 12px 8px; gap: 8px; }
+.opening .field.tight { gap: 4px; }
+.opening .field > label { font-size: 12px; color: var(--muted); }
+.opening .input { min-height: 44px; padding: 6px 8px; font-size: 16px; }
+.opening .input[type='date'], .opening .input[type='time'] { min-height: 44px; }
+.opening .typewrap { display: flex; flex-direction: column; gap: 6px; }
+.opening .seg.type button { min-height: 46px; }
+.opening .seg.type2 { grid-template-columns: 1fr 1fr; }
+.opening .seg.type2 button { min-height: 44px; padding: 0; font-size: 12.5px; font-weight: 600; background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+.opening .seg.type2 button[aria-pressed='true'] { background: var(--red); border-color: var(--red); border-style: solid; color: #fff; }
+.row3 { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 6px; }
+.row3 > * { min-width: 0; }
+.btn.addnurse { min-height: 46px; width: 100%; background: var(--red-soft); color: var(--red); border: 1.5px solid var(--red); font-weight: 800; font-size: 15px; }
+.opening .chips { gap: 4px; }
+.opening .sectiontitle.tight { margin: 2px 0 0; font-size: 12px; }
+.opening .preview { flex: 1 1 auto; min-height: 56px; padding: 10px 12px; font-size: 15px; line-height: 1.5; background: #fff; border: 2px solid var(--line); }
+.opening .actionbar.cta .btn { min-height: 48px; }
+.opening .actionbar.stack2 { gap: 6px; }
+.opening .credit { display: none; }
+@media (max-height: 640px) {
+  .opening .content { gap: 6px; padding-top: 6px; }
+  .opening .topbar { padding-top: calc(4px + var(--safe-t)); padding-bottom: 4px; }
+  .opening .seg.type button { min-height: 40px; }
+  .opening .input, .btn.addnurse { min-height: 38px; }
+  .opening .seg.type2 button { min-height: 30px; }
+  .opening .actionbar.cta .btn { min-height: 44px; }
+  .opening .actionbar { padding-top: 6px; }
+}
+@media (max-height: 600px) {
+  .opening .preview { font-size: 13.5px; line-height: 1.35; padding: 8px 10px; }
+  .opening .sectiontitle.tight { display: none; }
+  .opening .seg.type2 button { min-height: 26px; }
+}

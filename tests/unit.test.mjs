@@ -10,6 +10,12 @@ const baseShift = (over = {}) => ({
   answers: {}, sectorMeta: {}, activity: [], ...over,
 });
 
+test('tipos M e T são válidos e geram texto próprio', () => {
+  for (const type of ['M', 'T']) assert.deepEqual(Object.keys(validateIdentification({ type, date: '2026-11-13', start: '07:00', end: '13:00', nurses: ['A'] })), []);
+  assert.match(openingMessage({ type: 'M', date: '2026-11-13', start: '07:00', end: '13:00', nurses: ['A'] }), /matutino/);
+  assert.match(openingMessage({ type: 'T', date: '2026-11-13', start: '13:00', end: '19:00', nurses: ['A'] }), /vespertino/);
+});
+
 test('13 setores na ordem institucional', () => {
   assert.deepEqual(SECTORS.map((s) => s.title), [
     'Portaria/Acolhimento', 'Recepção', 'Farmácia', 'Rouparia', 'Laboratório', 'Hemodinâmica', 'Centro Cirúrgico',

@@ -308,7 +308,7 @@ function defaultDraft() {
     ? { type: 'N', date: todayISO(d), start: '19:00', end: '07:00', nurses: [cloud.getProfile()?.display || ''] }
     : { type: 'MT', date: todayISO(d), start: '07:00', end: '19:00', nurses: [cloud.getProfile()?.display || ''] };
 }
-const TYPE_DEFAULTS = { MT: ['07:00', '19:00'], N: ['19:00', '07:00'] };
+const TYPE_DEFAULTS = { MT: ['07:00', '19:00'], N: ['19:00', '07:00'], M: ['07:00', '13:00'], T: ['13:00', '19:00'] };
 
 function screenOpening(shift, shifts, base) {
   const isNew = !shift;
@@ -330,16 +330,19 @@ function screenOpening(shift, shifts, base) {
   const endIn = h('input', { class: 'input', type: 'time', id: 'f-end', 'aria-label': 'Horário de término', oninput: (e) => { form.end = e.target.value; timesTouched = true; update(); } });
   dateIn.value = form.date; startIn.value = form.start; endIn.value = form.end;
 
-  const typeSeg = h('div', { class: 'seg type', role: 'group', 'aria-label': 'Tipo de plantão' },
-    [['MT', 'Manhã/Tarde'], ['N', 'Noturno']].map(([v, sub]) =>
-      h('button', {
-        type: 'button', 'data-v': v, id: `type-${v}`,
-        onclick: () => {
-          form.type = v;
-          if (!timesTouched) { [form.start, form.end] = TYPE_DEFAULTS[v]; startIn.value = form.start; endIn.value = form.end; }
-          update();
-        },
-      }, v, h('small', null, sub))));
+  const typeBtn = (v, sub, cls) => h('button', {
+    type: 'button', 'data-v': v, id: `type-${v}`, class: cls || null,
+    onclick: () => {
+      form.type = v;
+      if (!timesTouched) { [form.start, form.end] = TYPE_DEFAULTS[v]; startIn.value = form.start; endIn.value = form.end; }
+      update();
+    },
+  }, sub ? [v, h('small', null, sub)] : v);
+  const typeSeg = h('div', { class: 'typewrap', role: 'group', 'aria-label': 'Tipo de plantão' },
+    h('div', { class: 'seg type' }, typeBtn('MT', 'Manhã/Tarde'), typeBtn('N', 'Noturno')),
+    h('div', { class: 'seg type2' }, typeBtn('M', null, 'alt'), typeBtn('T', null, 'alt')));
+  typeSeg.querySelector('#type-M').textContent = 'Só manhã';
+  typeSeg.querySelector('#type-T').textContent = 'Só tarde';
 
   const nurseBox = h('div', { class: 'stack' });
   const recent = [];
@@ -408,7 +411,7 @@ function screenOpening(shift, shifts, base) {
     onclick: async () => { const r = await shareWhatsApp(msgText()); if (r === 'fail') toast('Não foi possível abrir o WhatsApp.', 'error'); },
   }, icon('share'), 'WhatsApp');
 
-  const addBtn = h('button', { class: 'btn ghost small', type: 'button', id: 'btn-add-nurse', onclick: () => { form.nurses.push(''); drawNurses(form.nurses.length - 1); update(); } }, icon('plus'), 'Adicionar enfermeiro');
+  const addBtn = h('button', { class: 'btn addnurse', type: 'button', id: 'btn-add-nurse', onclick: () => { form.nurses.push(''); drawNurses(form.nurses.length - 1); update(); } }, icon('plus'), 'Adicionar enfermeiro');
 
   const createBtn = h('button', {
     class: 'btn primary lg', type: 'button', id: 'btn-create',
@@ -467,19 +470,18 @@ function screenOpening(shift, shifts, base) {
     },
   }, 'Começar o preenchimento');
 
-  const screen = h('main', { class: 'screen' },
+  const screen = h('main', { class: 'screen opening' },
     topbar({ title: isNew ? 'Novo plantão' : 'Dados do plantão', back: isNew ? '#/' : `#/p/${shift.id}`, right: isNew ? null : saveBadge() }),
     h('div', { class: 'content' },
       storageBanner(),
-      h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Tipo de plantão'), typeSeg, errType),
-      h('div', { class: 'field' }, h('label', { for: 'f-date' }, 'Data'), dateIn, errDate),
-      h('div', { class: 'field' },
-        h('div', { class: 'row' },
-          h('div', { class: 'field' }, h('label', { for: 'f-start' }, 'Início'), startIn),
-          h('div', { class: 'field' }, h('label', { for: 'f-end' }, 'Término'), endIn)),
-        errTime),
-      h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Enfermeiros responsáveis'), nurseBox, chipBox, addBtn, errNurses),
-      h('div', { class: 'sectiontitle' }, 'Mensagem de apresentação (atualiza sozinha)'),
+      h('div', { class: 'field tight' }, typeSeg, errType),
+      h('div', { class: 'row3' },
+        h('div', { class: 'field tight' }, h('label', { for: 'f-date' }, 'Data'), dateIn),
+        h('div', { class: 'field tight' }, h('label', { for: 'f-start' }, 'Início'), startIn),
+        h('div', { class: 'field tight' }, h('label', { for: 'f-end' }, 'Término'), endIn)),
+      errDate, errTime,
+      h('div', { class: 'field tight' }, nurseBox, chipBox, addBtn, errNurses),
+      h('div', { class: 'sectiontitle tight' }, 'Mensagem (atualiza sozinha)'),
       preview,
       isNew ? null : h('p', { class: 'note' }, 'As alterações são salvas automaticamente.')),
     h('div', { class: 'actionbar cta stack2' },
@@ -527,7 +529,7 @@ function screenPanel(shift) {
   const nxt = nextAttention(shift, -1, order);
   const screen = h('main', { class: 'screen' },
     topbar({
-      title: 'Painel', sub: `${shift.type === 'N' ? 'Noturno' : 'Manhã/Tarde'} · ${formatDateBR(shift.date)}`, back: '#/',
+      title: 'Painel', sub: `${shiftName(shift.type)} · ${formatDateBR(shift.date)}`, back: '#/',
       right: h('div', { style: 'display:flex;align-items:center;gap:2px' }, saveBadge(),
         h('a', { class: 'iconbtn', href: `#/p/${shift.id}/abertura`, 'aria-label': 'Dados do plantão e mensagem de início', id: 'btn-edit-shift' }, icon('edit'))),
     }),

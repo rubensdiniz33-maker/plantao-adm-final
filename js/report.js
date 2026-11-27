@@ -26,8 +26,10 @@ export function greeting(start) {
   return 'Boa noite';
 }
 
-export const shiftLabel = (type) => (type === 'N' ? 'noturno' : 'diurno');
-export const shiftName = (type) => (type === 'N' ? 'Noturno (N)' : 'Manhã/Tarde (MT)');
+const LABELS = { N: 'noturno', M: 'matutino', T: 'vespertino' };
+export const shiftLabel = (type) => LABELS[type] || 'diurno';
+const NAMES = { N: 'Noturno (N)', M: 'Manhã (M)', T: 'Tarde (T)' };
+export const shiftName = (type) => NAMES[type] || 'Manhã/Tarde (MT)';
 export const hoursText = (s) => `${formatHour(s.start)} às ${formatHour(s.end)}hrs`;
 
 // Mensagem de apresentação: sem linhas em branco; destaques em negrito (*...*) do WhatsApp.

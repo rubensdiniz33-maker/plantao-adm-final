@@ -1,4 +1,4 @@
-# PLANTÃO ADM — versão 2.8.0
+# PLANTÃO ADM — versão 2.9.0
 
 Gerenciador de plantão administrativo hospitalar, mobile-first (PWA), sem backend, sem login e sem serviços externos.
 **Prioridade de uso:** o objetivo final é **Copiar** o relatório ou **encaminhá-lo ao WhatsApp** — esses são os dois botões principais (fixos no rodapé do relatório). Imagem/PDF são secundários.
@@ -115,7 +115,12 @@ BASE_URL=http://localhost:5174 python3 tests/e2e.py
 
 ### Relatório de testes (versão 2.1)
 
-**Versão 2.8.0 — executado e aprovado** (32/32 unitários e 231/231 de ponta a ponta, também sob a CSP; nuvem simulada no navegador; funções reais do banco testadas por SQL com o papel `anon`).
+**Versão 2.9.0 — executado e aprovado** (33/33 unitários e 236/236 de ponta a ponta, também sob a CSP; nuvem simulada no navegador; funções reais do banco testadas por SQL com o papel `anon`).
+
+### Versão 2.9.0 — retoque da tela de abertura
+- Tela sem rolagem (testada em 390×844, 360×640 e 320×568): data/início/término numa linha, prévia da mensagem em destaque.
+- Tipos MT e N continuam principais e únicos padrões automáticos; novos "Só manhã" (07–13) e "Só tarde" (13–19), discretos. Horários seguem editáveis.
+- "Adicionar enfermeiro" em destaque.
 
 ### Versão 2.8.0 — identificação no 1º acesso e endurecimento
 - **1º acesso com 3 campos:** código do hospital, nome completo e "como você quer ser chamado(a)" (nome exibido na mensagem do WhatsApp; vem preenchido no campo do enfermeiro ao iniciar plantão). Registrado no Supabase (`members`) com um **identificador aleatório do aparelho** (não é o IP).

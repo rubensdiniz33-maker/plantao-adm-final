@@ -25,7 +25,7 @@ export function cleanName(n) {
 // Erros de identificação do plantão (usado ao criar e ao editar)
 export function validateIdentification(d) {
   const e = {};
-  if (d.type !== 'MT' && d.type !== 'N') e.type = 'Selecione o tipo de plantão.';
+  if (!['MT', 'N', 'M', 'T'].includes(d.type)) e.type = 'Selecione o tipo de plantão.';
   if (!isValidDate(d.date)) e.date = 'Informe uma data válida.';
   if (!isValidTime(d.start)) e.start = 'Informe o horário de início.';
   if (!isValidTime(d.end)) e.end = 'Informe o horário de término.';
@@ -74,7 +74,7 @@ export function sanitizeAnswers(raw) {
 export function normalizeShift(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('registro inválido');
   if (typeof raw.id !== 'string' || !/^[\w-]{8,64}$/.test(raw.id)) throw new Error('identificador inválido');
-  if (raw.type !== 'MT' && raw.type !== 'N') throw new Error('tipo de plantão inválido');
+  if (!['MT', 'N', 'M', 'T'].includes(raw.type)) throw new Error('tipo de plantão inválido');
   if (!isValidDate(raw.date)) throw new Error('data inválida');
   if (!isValidTime(raw.start) || !isValidTime(raw.end)) throw new Error('horário inválido');
   if (!Array.isArray(raw.nurses)) throw new Error('lista de enfermeiros inválida');
